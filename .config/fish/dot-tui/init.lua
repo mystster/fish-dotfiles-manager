@@ -1,19 +1,21 @@
 -- dot-tui: xplr config for dotfiles management
--- Loaded via: xplr-config /.config/fish/dot-tui/init.lua
--- Does NOT touch /.config/xplr/ at all.
+-- Loaded via: xplr --config ~/.config/fish/dot-tui/init.lua
+-- Does NOT touch ~/.config/xplr/ at all.
 
-version = "0.21.9"
+version = "1.0.0"
+
+-- Show dotfiles by default (this tool manages dotfiles)
+xplr.config.general.show_hidden = true
 
 -- --------------------------------------------------------------------------
--- Plugin path setup
--- Resolve this script's directory so plugins can be loaded relative to it,
--- regardless of where xplr is invoked from.
+-- Script directory resolution
+-- Load bundled plugins relative to this file regardless of cwd.
 -- --------------------------------------------------------------------------
-local script_path = debug.getinfo(1, "S").source:sub(2)
+local script_path = debug.getinfo(1, "S").source
+if script_path:sub(1, 1) == "@" then
+    script_path = script_path:sub(2)
+end
 local script_dir = script_path:match("(.*/)") or "./"
-package.path = script_dir .. "plugins/?/init.lua;"
-            .. script_dir .. "plugins/?.lua;"
-            .. package.path
 
 -- -----------------------------------------------------------------------------
 -- Dot status cache
@@ -24,10 +26,10 @@ package.path = script_dir .. "plugins/?/init.lua;"
 
 -- Status constants
 local STATUS = {
-    IGNORED_UNTRACKED = "ignored_untracked", -- .gitignore ○ / dot x (normal)
-    FREE_UNTRACKED = "free_untracked", --.gitignore x / dot x (unusual)
-    TRACKED_WHITELISTED = "tracked_whitelisted", --.gitignore x / dot ✓ (normal managed)
-    TRACKED_IGNORED = "tracked_ignored", -- .gitignore ○ / dot ✓ (irregular!
+    IGNORED_UNTRACKED = "ignored_untracked",     -- .gitignore not whitelisted / git untracked (normal)
+    FREE_UNTRACKED = "free_untracked",           -- .gitignore whitelisted / git untracked (unusual)
+    TRACKED_WHITELISTED = "tracked_whitelisted", -- .gitignore whitelisted / git tracked (normal managed)
+    TRACKED_IGNORED = "tracked_ignored",         -- .gitignore not whitelisted / git tracked (irregular!)
 }
 
 -- Icon + color for each status
@@ -49,7 +51,7 @@ local FILTER = {
 local dot = {
     tracked = {}, -- absolute_path → true
     whitelisted = {}, -- absolute_path → true
-    home = os.getenv(" HOME") or "",
+    home = (os.getenv("HOME") or ""):gsub("/+$", ""),
     filter_mode = FILTER.ALL,
     status_cache= {}, -- absolute_path STATUS constant
 }
@@ -63,10 +65,10 @@ local function load_tracked()
     local fh = io.open(f, "r")
     if not fh then return end
     for line in fh:lines() do
-        line = line:match("^%s*(.-)%s*$") -- trim
-        if line ~= "" then
+        local trimmed = line:match("^%s*(.-)%s*$") -- trim
+        if trimmed ~= "" then
             -- git ls-files paths are relative to HOME (work-tree)
-            dot.tracked [dot.home .. "/".. line] = true
+            dot.tracked[dot.home .. "/" .. trimmed] = true
         end
     end
     fh:close()
@@ -116,18 +118,15 @@ local function get_status(absolute_path)
     return s
 end
 
--- Invalidate cache for a single path (called after toggle)
-local function invalidate_cache(absolute_path)
-    dot.status_cache[absolute_path] = nil
-    dot.tracked [absolute_path] = nil
-    dot.whitelisted[absolute_path] = nil
-end
-
 -- -----------------------------------------------------------------------------
 -- Custom render_node: prepend status icon to the standard filename rendering
 -- -----------------------------------------------------------------------------
-local tree_view_plugin = require("tree-view.xplr")
+local tree_view_plugin = dofile(script_dir .. "tree-view.xplr/init.lua")
 local original_render_node = tree_view_plugin.render_node
+
+local function strip_ansi(str)
+    return (str:gsub("\27%[[0-9;]*m", ""))
+end
 
 local function dot_render_node(node)
     if node.is_dir then
@@ -146,7 +145,8 @@ local function dot_render_node(node)
         visible = (status == STATUS.TRACKED_IGNORED or status == STATUS.FREE_UNTRACKED)
     end
     if not visible then
-        return xplr.util.paint(base, { add_modifiers = { "Dim" }, fg = "DarkGray" })
+        -- Strip existing ANSI codes so Dim/DarkGray applies uniformly
+        return xplr.util.paint(strip_ansi(base), { add_modifiers = { "Dim" }, fg = "DarkGray" })
     end
     return base
 end
@@ -206,7 +206,7 @@ xplr.fn.custom.dot_toggle = function(app)
 
     -- Build relative path from HOME
     local rel = path
-    if path:sub(1, #dot.home + 1) == dot.home .. "/" then
+    if dot.home ~= "" and path:sub(1, #dot.home + 1) == dot.home .. "/" then
         rel = path:sub(#dot.home + 2)
     end
 
@@ -238,7 +238,7 @@ end
 -- -----------------------------------------------------------------------------
 -- Space: toggle_dot_management
 xplr.config.modes.builtin.default.key_bindings.on_key.space = {
-    help "toggle dot management",
+    help = "toggle dot management",
     messages = {
         { CallLuaSilently = "custom.dot_toggle" },
     },
@@ -261,10 +261,7 @@ xplr.config.modes.builtin.default.key_bindings.on_key.q = {
 -- -----------------------------------------------------------------------------
 -- Status bar: show current filter mode
 -- -----------------------------------------------------------------------------
-xplr.config.general.panel_ui.bottom_panel.style = {}
-xplr.config.general.panel_ui.bottom_panel.borders = { "Top" }
-
-xplr.fn.custom.dot_status_bar = function(ctx)
+xplr.fn.custom.dot_status_bar = function(_)
     local filter_label = ({
         [FILTER.ALL] = "all",
         [FILTER.TRACKED] = "tracked only",
@@ -272,28 +269,32 @@ xplr.fn.custom.dot_status_bar = function(ctx)
     })[dot.filter_mode] or "all"
 
     local icons = "○=unmanaged ✓=managed ⚠=needs fix ?=unusual"
-    local keys = "[Space]=toggle [f]=filter("..filter_label..") [o]=expand [q]=quit"
+    local keys = "[Space]=toggle [f]=filter(" .. filter_label .. ") [o]=expand [q]=quit"
 
     return {
         CustomParagraph = {
-            ui = { title = { format = "dot-tui"}},
+            ui = {
+                title = { format = " dot-tui " },
+                borders = { "Top" },
+                style = {},
+            },
             body = icons .. "\n" .. keys,
         },
     }
 end
 
--- Replace the bottom help bar with our custom status bar
+-- Show fullscreen tree view above our compact custom status bar
 xplr.config.layouts.builtin.default = {
     Vertical = {
         config = {
             constraints = {
-                { Percentage = 85 },
-                { Percentage = 15 },
+                { Min = 1 },
+                { Length = 4 },
             },
         },
         splits = {
-            xplr.config.layouts.custom.tree_view,
-            {Dynamic = "custom.dot_status_bar" },
+            xplr.config.layouts.custom.tree_view_fullscreen,
+            { Dynamic = "custom.dot_status_bar" },
         },
     },
 }
