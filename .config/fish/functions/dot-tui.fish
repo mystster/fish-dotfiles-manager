@@ -35,30 +35,31 @@ function dot-tui --description 'TUI to manage dotfiles status (xplr-based)'
 
     # Launch background listener to process toggle actions
     # Reads "add\nrelpath\n" or "remove\nrelpath\n" pairs from the pipe
-    fish -c "
-        while true
-            set -l line1 (head -n1 $action_pipe 2>/dev/null)
-            set -l line2 (head -n1 $action_pipe 2>/dev/null)
-            if test -z \"\$line1\" -o -z \"\$line2\"
-                break
-            end
-            if test \"\$line1\" = add
-                _dot_add_helper \"\$line2\"
-            else if test \"\$line1\" = remove
-                _dot_remove_helper \"\$line2\"
-            end
+    env DOTFILES_DIR="$DOTFILES_DIR" fish --no-config -c '
+        set -l pipe $argv[1]
+        set -l fn_dir $argv[2]
+        set -p fish_function_path $fn_dir
+        while test -p $pipe
+            while read -l --line action; and read -l --line rel
+                if test "$action" = add
+                    _dot_add_helper "$rel" >/dev/null 2>&1
+                else if test "$action" = remove
+                    _dot_remove_helper "$rel" >/dev/null 2>&1
+                end
+            end < $pipe
         end
-    " &
+    ' -- $action_pipe $script_dir &
     set -l listener_pid $last_pid
 
-    #--- Launch xplr with isolated config
-    set -x DOT_TRACKED_FILE $tracked_file
-    set -x DOT_GITIGNORE_FILE "$HOME/.gitignore"
-    set -x DOT_ACTION_PIPE $action_pipe
-
-    xplr --config $xplr_config -- $HOME
+    #--- Launch xplr with isolated config (avoid leaking env vars into caller shell)
+    env \
+        DOT_TRACKED_FILE="$tracked_file" \
+        DOT_GITIGNORE_FILE="$HOME/.gitignore" \
+        DOT_ACTION_PIPE="$action_pipe" \
+        xplr --config "$xplr_config" -- "$HOME"
 
     #--- Cleanup ---
+    rm -f $action_pipe
     kill $listener_pid 2>/dev/null
-    rm -f $tracked_file $action_pipe
+    rm -f $tracked_file
 end
