@@ -37,10 +37,16 @@ set managed_tools \
     ".config/fish/functions/dot-lazy.fish" \
     ".config/fish/functions/dot-lazy.yml" \
     ".config/fish/functions/dot-add.fish" \
+    ".config/fish/functions/dot-tui.fish" \
     ".config/fish/functions/_dot_add_helper.fish" \
+    ".config/fish/functions/_dot_remove_helper.fish" \
     ".config/fish/functions/_dot_gemini_api.fish" \
     ".config/fish/functions/dot-commit-ai.fish" \
-    ".config/fish/functions/dot-ai.fish"
+    ".config/fish/functions/dot-ai.fish" \
+    ".config/fish/dot-tui/init.lua" \
+    ".config/fish/dot-tui/tree-view.xplr/init.lua" \
+    ".config/fish/dot-tui/tree-view.xplr/LICENSE" \
+    ".config/fish/dot-tui/tree-view.xplr/README.md"
 
 set obsolete_tools \
     ".config/fish/functions/dot-add-fzf.fish" \
@@ -135,6 +141,7 @@ check_dependency git
 check_dependency lazygit
 check_dependency fzf
 check_dependency fd
+check_dependency xplr
 check_dependency curl
 check_dependency jq
 
