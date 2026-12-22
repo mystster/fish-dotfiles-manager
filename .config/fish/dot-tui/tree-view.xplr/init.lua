@@ -366,7 +366,7 @@ local function open(app)
   end
   local path = app.focused_node.absolute_path
   local is_ok, fallback = pcall(expand, path, app.explorer_config)
-  local err = ""
+  local err = nil
   if not is_ok then
     err = tostring(fallback)
   elseif fallback then
