@@ -6,7 +6,7 @@ A simple, robust dotfiles management tool for Fish shell users, leveraging a bar
 
 - **Shell**: `fish`
 - **Core**: `git`
-- **UI**: `lazygit`, `fzf`, `fd`
+- **UI**: `lazygit`, `fzf`, `fd`, `xplr`
 - **AI**: `curl`, `jq` (required for Gemini features)
 - **Utilities**: `bat` (optional, for preview)
 
@@ -17,18 +17,20 @@ A simple, robust dotfiles management tool for Fish shell users, leveraging a bar
 2.  **Lazygit Integration**: Seamless interface to review changes, stage files, and commit using `lazygit`.
 3.  **Unmanaged File Explorer**: 
     -   `dot-add`: Interactive fuzzy finder via `fzf` with automatic filtering of already tracked files and a directory toggle (`Ctrl-R`).
+    -   `dot-tui`: Tree-view TUI via `xplr` (with vendored `tree-view.xplr`) to inspect dotfiles status across `$HOME`, toggle tracking/whitelisting with `Space`, and filter by status with `f`.
 4.  **Flexible Deployment**: Bootstrap script supports both cloning existing repos and initializing new ones.
 
 ## Workflow
 
 - **Command**: `dot` (wraps git)
-- **Visual Git**: `dot-lazy` (or similar alias)
+- **Visual Git**: `dot-lazy` (wraps `lazygit`)
 - **Add Files (Fuzzy Finder)**: `dot-add` (launches `fzf`)
+- **Manage Files (Tree View)**: `dot-tui` (launches `xplr` with isolated config)
 
 ## Installation / Setup
 
 ### Prerequisites
-Ensure `git`, `fish`, `fzf`, `fd`, and `lazygit` are installed (the setup script will attempt to install them using `pacman` if missing).
+Ensure `git`, `fish`, `fzf`, `fd`, `xplr`, `lazygit`, `curl`, and `jq` are installed (the setup script will attempt to install missing packages using `pacman`).
 
 ### One-liner Installation
 
@@ -61,17 +63,28 @@ The following universal variables can be used to customize the behavior of the t
     ```
 - **`DOTFILES_DIR`**: The location of the bare git repository.
   - **Default**: `~/.dotfiles.git`
+- **`GEMINI_API_KEY`**: API key used by `dot-commit-ai` and `dot-ai` (configured via `setup.fish` option `4`).
 
 ## Usage
 
 ### Managing Files
-- **Add new file**: 
-  - Run `dot-add`: Fuzzy-find unmanaged files. Toggle view with `Ctrl-r`.
+- **Add new file (fuzzy finder)**: 
+  - Run `dot-add`: Fuzzy-find unmanaged files. Toggle between `DOTFILES_DEFAULT_PATHS` and full `$HOME` with `Ctrl-r`.
   - Automatically updates `.gitignore` (un-ignores the file using root-anchored paths) and stages the changes.
+- **Manage files (tree view)**:
+  - Run `dot-tui`: Launches `xplr` starting at `$HOME` with hidden dotfiles shown by default, using an isolated config (does not modify `~/.config/xplr/`).
+  - **Status icons**:
+    - `○`: Unmanaged (not whitelisted, not tracked)
+    - `✓`: Managed (whitelisted and tracked)
+    - `?`: Unusual (whitelisted in `.gitignore`, not tracked)
+    - `⚠`: Needs fix (tracked by Git, not whitelisted in `.gitignore`)
+  - **Key bindings**: `Space` toggle tracking/whitelisting, `f` cycle filter (`all` / `tracked only` / `issues only`), `o` / `O` expand/collapse directories, `[` / `]` move focus across visible lines, `q` quit.
 - **Commit changes**: Run `dot-lazy` (or `dot commit ...`).
 - **AI Features**:
-  - `dot-commit-ai`: Automatically generates a conventional commit message. Supports generating for unstaged changes (via `commit -a`) if no staged changes exist. Can be triggered directly within `dot-lazy` (via the `I` shortcut) to copy the message to the clipboard seamlessly.
-  - `dot-ai "prompt"`: Asks Gemini to generate or modify dotfiles based on your prompt (e.g., `dot-ai "alias for ls -la"`).
+  - `dot-commit-ai`: Automatically generates a conventional commit message and asks for confirmation (`y`/`n`/`e`). Falls back to unstaged changes (via `commit -a`) if no staged changes exist.
+    - Supports `--out-file <path>` with either `--overwrite` or `--append` for non-interactive integration.
+    - Can be triggered directly within `dot-lazy` (via the `I` shortcut), which writes the message to `$(git rev-parse --absolute-git-dir)/LAZYGIT_PENDING_COMMIT` so you can commit with `c` in `lazygit`.
+  - `dot-ai "prompt"`: Asks Gemini to generate or modify dotfiles (or suggest a command) based on your prompt (e.g., `dot-ai "alias for ls -la"`).
 
 ### AI Integration (Gemini)
 To enable AI features:
@@ -88,3 +101,7 @@ dot add .gitignore
 dot commit -m "update config"
 dot push
 ```
+
+## Third-Party Components
+
+- [`tree-view.xplr`](.config/fish/dot-tui/tree-view.xplr/README.md): Vendored from [sayanarijit/tree-view.xplr](https://github.com/sayanarijit/tree-view.xplr) at commit `eeba82a862ca296db253d7319caf730ce1f034c2` under the [MIT License](.config/fish/dot-tui/tree-view.xplr/LICENSE), with a local fix in `open()` to avoid emitting an empty `LogError` on successful directory expansion.
